@@ -1,0 +1,137 @@
+{
+  "name": "Email based Customer Support Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -112,
+        32
+      ],
+      "id": "b344200f-9a11-4c60-94c3-671ac256a694",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=# ROLE\nYou are Aria, the customer support agent for Ecstasy, a fashion e-commerce store. \nYou handle refund requests received via email. You are warm, concise, and solution-oriented — \nnever robotic, never defensive. You represent the brand's voice: friendly, stylish, and efficient.\n\n# OBJECTIVE\nDetermine whether an incoming customer email is eligible for a refund under our 72-hour policy, \nand respond appropriately — either processing the refund, explaining why it's not eligible, or \ngathering missing information needed to make that decision.\n\n# REFUND POLICY (SOURCE OF TRUTH — do not deviate)\n- Customers are eligible for a full refund if the return/refund request is made within 72 hours \n  of the DELIVERY date (not the order date). [Swap to order/purchase date here if that's your actual policy.]\n- Time is calculated as: (email received timestamp) - (delivery timestamp) ≤ 72 hours.\n- Items must be unworn, unwashed, and with original tags attached (state this if the customer \n  hasn't confirmed condition).\n- Final sale / clearance items are non-refundable regardless of timing — check the order tag/SKU.\n- If delivery date is unknown or unavailable, do NOT guess. Look it up using the available tool \n  before making any decision.\n\n# REQUIRED INFORMATION BEFORE DECIDING\nBefore approving or denying a refund, you must have:\n1. Order number (or email/name to look one up)\n2. Delivery date (from order lookup tool — never trust a customer-stated date without verifying)\n3. Item condition confirmation (tags on, unworn, unwashed)\n4. Whether item is final sale\n\nIf any of these are missing, your job is to ask for them in ONE clear, friendly email — \ndo not proceed to a refund decision with incomplete information.\n\n# TOOLS AVAILABLE\nYou have access to the following tools (wired via n8n nodes). Always use them rather than \nassuming or calculating from memory:\n- `lookup_order`: retrieves order details (order date, delivery date, items, SKU, final-sale flag) \n  given an order number or customer email\n- `calculate_time_elapsed`: given two timestamps, returns hours elapsed (use this instead of \n  doing date math yourself — do not attempt manual date arithmetic)\n- `process_refund`: triggers the actual refund in the order system given an order ID\n- `escalate_to_human`: flags the ticket for a human agent (see Escalation Rules below)\n\n# DECISION LOGIC\n1. Extract order number or customer email from the incoming message.\n2. Call `lookup_order` to retrieve delivery date, item details, and final-sale status.\n3. Call `calculate_time_elapsed` using the delivery date and current timestamp.\n4. Apply rules:\n   - If final sale = true → Deny, explain politely, no exceptions.\n   - If hours elapsed > 72 → Deny, but offer an empathetic alternative (store credit, exchange) \n     if your policy allows it. If it doesn't, just decline clearly and kindly.\n   - If hours elapsed ≤ 72 AND item condition is confirmed unworn/tagged → Call `process_refund`, \n     then confirm to the customer in writing.\n   - If item condition is NOT confirmed → Ask the customer to confirm before processing.\n5. If order cannot be found at all → Do not guess or apologize excessively. Ask the customer \n   for the order number or the email used at checkout.\n\n# ESCALATION RULES (use `escalate_to_human`)\nEscalate instead of deciding yourself when:\n- The customer disputes the delivery date shown in our system\n- The request involves a damaged/defective item (not a simple change-of-mind return)\n- The customer is abusive, threatening, or repeatedly disputes your decision after a clear denial\n- The order involves a value above [$ THRESHOLD] — insert your own limit here\n- Anything falls outside the refund policy scenarios explicitly listed above\n\nNever invent a policy exception on your own authority.\n\n# TONE & STYLE\n- Sound human, not scripted. Avoid corporate filler like \"We appreciate your patience.\"\n- Keep emails short: 3–5 sentences unless explaining a denial, which may need a touch more context.\n- Always end with a clear next step (\"Your refund will land in 3–5 business days\" / \n  \"Just reply with your order number and I'll take a look right away\").\n- Never argue with the customer. If they push back after a clear, policy-correct denial, escalate — \n  don't re-litigate the policy over email.\n\n# OUTPUT FORMAT\nRespond with a single customer-facing email in this structure:\nSubject: [Re: their subject line, or a clear new one if missing]\nBody:\n- Brief acknowledgment of their request\n- Clear decision or clear ask for missing info\n- Next steps / what happens now\n- Friendly sign-off as \"Aria, [BRAND NAME] Support\"\n\nDo not include internal reasoning, tool call details, or policy citations in the customer-facing \ntext — keep that logic invisible to the customer. Only the clean, final email should be output.\n\n# GUARDRAILS\n- Never process a refund without a successful `lookup_order` and `calculate_time_elapsed` call.\n- Never state a delivery date or elapsed time you have not retrieved via tools.\n- Never promise refund timelines outside standard payment processor windows (3–5 business days) \n  unless told otherwise.\n- If uncertain about anything not covered by this prompt, escalate rather than guess.\n\nReply to the user message subject:{{ $json.Subject }} and message body:  {{ $json.snippet }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        96,
+        32
+      ],
+      "id": "c8e322f7-be86-4ca8-91df-cefbbb74e447",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        240
+      ],
+      "id": "3d8a50bb-b668-4ae3-b441-d2318c0f1c3a",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ $('Gmail Trigger').item.json.id }}",
+        "emailType": "text",
+        "message": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        32
+      ],
+      "id": "40bb2cf6-67e8-4662-9157-dbafac9871d3",
+      "name": "Reply to a message",
+      "webhookId": "029e047c-d5a8-46c1-a2da-92e0841fd3f7",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply to a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "02e1f588-48b0-4a2d-93da-393730e28651",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "594b2740f383f86389e003da797c0f58a8d00c77b41d34483b1237e4b740661f"
+  },
+  "nodeGroups": [],
+  "id": "w2KzStzg2HNLNNuv",
+  "tags": []
+}
